@@ -1,0 +1,17 @@
+# 操作系统自动生成的文件
+.DS_Store
+Thumbs.db
+
+# 依赖包文件夹
+node_modules/
+venv/
+__pycache__/
+
+# 环境变量及敏感配置文件
+.env
+config.json
+
+# 编译/打包输出目录
+dist/
+build/
+*.log
