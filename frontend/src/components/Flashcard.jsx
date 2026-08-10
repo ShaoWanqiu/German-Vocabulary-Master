@@ -82,9 +82,16 @@ export default function Flashcard({
             {isFlipped ? wordData.pos_meaning : wordData.word}
           </h2>
 
+          {/* 动词变位/词形变化：不翻转也能直接看到 */}
+          {wordData.conjugation && (
+            <div className="mt-3 text-xs font-medium text-indigo-500 opacity-90 tracking-wide">
+              {wordData.conjugation}
+            </div>
+          )}
+
           {isFlipped && (
             <div className="mt-6 flex flex-col gap-3 items-center" onClick={(e) => e.stopPropagation()}>
-              {/* 例句与拓展按钮 (E) 放在 AI 助记上面 */}
+              {/* 例句与拓展按钮 (包含例句、搭配、联想) */}
               <button 
                 onClick={onToggleExamples} 
                 className="px-4 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold transition-all border border-slate-700"
@@ -93,9 +100,34 @@ export default function Flashcard({
               </button>
 
               {showExamples && (
-                <div className="w-full bg-slate-800/80 p-4 rounded-2xl text-xs text-slate-200 text-left border border-slate-700 space-y-2">
-                  <p className="font-semibold text-indigo-300">例句：</p>
-                  <p>{wordData.example || wordData.sentence || '暂无例句数据'}</p>
+                <div className="w-full bg-slate-800/80 p-4 rounded-2xl text-xs text-slate-200 text-left border border-slate-700 space-y-3">
+                  {/* 例句 */}
+                  {wordData.example && (
+                    <div>
+                      <p className="font-semibold text-indigo-300 mb-0.5">例句：</p>
+                      <p className="leading-relaxed">{wordData.example}</p>
+                    </div>
+                  )}
+
+                  {/* 固定搭配 */}
+                  {wordData.collocation && (
+                    <div>
+                      <p className="font-semibold text-indigo-300 mb-0.5">固定搭配：</p>
+                      <p className="leading-relaxed">{wordData.collocation}</p>
+                    </div>
+                  )}
+
+                  {/* 联想记忆 */}
+                  {wordData.association && (
+                    <div>
+                      <p className="font-semibold text-indigo-300 mb-0.5">联想记忆：</p>
+                      <p className="leading-relaxed">{wordData.association}</p>
+                    </div>
+                  )}
+
+                  {!wordData.example && !wordData.collocation && !wordData.association && (
+                    <p className="text-slate-400">暂无拓展数据</p>
+                  )}
                 </div>
               )}
 
@@ -110,7 +142,7 @@ export default function Flashcard({
           )}
         </div>
 
-        {/* 底部功能栏：收藏与掌握 (所有列表通用，统一使用 slate 颜色处理重置状态) */}
+        {/* 底部功能栏：收藏与掌握 */}
         <div className="flex gap-3 pt-6 border-t border-slate-700/20">
           <button
             onClick={(e) => { e.stopPropagation(); onToggleFav(); }}

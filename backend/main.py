@@ -2,8 +2,9 @@ import os
 import csv
 import sqlite3
 import io
+import random
 import requests
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
@@ -93,9 +94,13 @@ def load_csv_vocab():
 
 
 @app.get("/api/vocab")
-def get_vocab():
+def get_vocab(shuffle: bool = Query(False, description="是否在后端打乱顺序")):
     words = load_csv_vocab()
     
+    # 如果请求参数指定打乱顺序，使用 Python 标准 random.shuffle 彻底打乱
+    if shuffle:
+        random.shuffle(words)
+
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute("SELECT word, is_learned, is_favorite FROM user_progress")
@@ -186,14 +191,10 @@ def text_to_speech(req: TTSRequest):
         raise HTTPException(status_code=400, detail="Word cannot be empty")
     
     try:
-        # 使用 gTTS 生成德语（lang="de"）语音
         tts = gTTS(text=req.word, lang="de", slow=False)
-        
-        # 写入内存二进制流
         audio_fp = io.BytesIO()
         tts.write_to_fp(audio_fp)
         audio_fp.seek(0)
-        
         return StreamingResponse(audio_fp, media_type="audio/mpeg")
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"TTS error: {str(e)}")
@@ -243,41 +244,10 @@ def ai_explain(req: AIRequest):
 【释义】
 {req.meaning}
 
-
 请完成以下分析：
-
-1. 构造
-分析这个单词是否可以拆分为前缀、词根、后缀或其他组成部分。
-解释每个部分的大致含义，以及它们如何帮助理解整个单词。
-
-如果没有可靠的构词关系，不要强行拆解或编造词源。
-
-2. 词族
-如果存在明显的共同词根，请给出 1-3 个相关德语单词，
-帮助学生建立词族联系。
-
-3. 记忆
-设计一个简短、有趣、有画面感的记忆方法。
-可以使用中文谐音、故事、夸张画面或中德联想。
-
-注意：
-- 必须区分真实的构词/词源和虚构的记忆联想。
-- 不要把记忆故事说成真实词源。
-- 如果没有合适的词根，不要强行寻找。
-- 优先让学生理解“这个词为什么是这个意思”。
-- 不要重复简单的中文释义。
-- 内容必须简洁，避免长篇解释。
-
-请严格按照以下格式输出：
-
-构造：
-[1-2句话]
-
-词族：
-[1-3个相关词，简短说明]
-
-记忆：
-[一个简短、有趣、容易记住的联想]
+1. 构造：分析这个单词是否可以拆分为前缀、词根、后缀或其他组成部分。
+2. 词族：如果存在明显的共同词根，请给出 1-3 个相关德语单词。
+3. 记忆：设计一个简短、有趣、有画面感的记忆方法。
 
 总长度控制在 120 字以内。
 """

@@ -45,11 +45,12 @@ export default function App() {
     localStorage.setItem('vocab_isShuffled', isShuffled);
   }, [isShuffled]);
 
-  const fetchVocab = async () => {
+  // 从后端获取数据，支持通过 ?shuffle=true/false 拿取打乱后的数据
+  const fetchVocab = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
-      const res = await fetch(`${API_BASE}/vocab`);
+      const res = await fetch(`${API_BASE}/vocab?shuffle=${isShuffled}`);
       if (!res.ok) throw new Error(`HTTP Error ${res.status}`);
       const data = await res.json();
       setVocab(data);
@@ -59,11 +60,12 @@ export default function App() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [isShuffled]);
 
+  // 当 isShuffled 改变时，自动触发重新请求后端
   useEffect(() => {
     fetchVocab();
-  }, []);
+  }, [isShuffled, fetchVocab]);
 
   const filteredVocab = useMemo(() => {
     let list = [...vocab];
@@ -76,15 +78,8 @@ export default function App() {
       list = list.filter(w => w.is_favorite === 1);
     }
     
-    if (isShuffled) {
-        list = list.slice().sort((a, b) => (a.word.length % 3) - (b.word.length % 3) || a.word.localeCompare(b.word));
-        for (let i = list.length - 1; i > 0; i--) {
-          const j = Math.floor((i * 7) % (i + 1));
-          [list[i], list[j]] = [list[j], list[i]];
-        }
-    }
     return list;
-  }, [vocab, bookFilter, isShuffled]);
+  }, [vocab, bookFilter]);
 
   useEffect(() => {
     if (viewMode === 'card') {
@@ -133,7 +128,6 @@ export default function App() {
     }
   }, [currentIndex]);
 
-  // 后端 TTS 朗读函数
   const handleSpeakWord = async (wordText) => {
     if (!wordText) return;
     try {
@@ -304,11 +298,17 @@ export default function App() {
             vocab={filteredVocab}
             isShuffled={isShuffled}
             onToggleShuffle={() => setIsShuffled(!isShuffled)}
-            onSelectWord={(index) => {
-              setCurrentIndex(index);
-              setViewMode('card');
-              setIsFlipped(false);
-              setShowExamples(false);
+            onSelectWord={(selectedItem) => {
+              // 通过匹配对象，准确定位其在过滤后列表中的索引
+              const index = filteredVocab.findIndex(
+                w => (w.full_word || w.word) === (selectedItem.full_word || selectedItem.word)
+              );
+              if (index !== -1) {
+                setCurrentIndex(index);
+                setViewMode('card');
+                setIsFlipped(false);
+                setShowExamples(false);
+              }
             }}
           />
         ) : (

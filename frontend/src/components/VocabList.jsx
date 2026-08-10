@@ -38,10 +38,11 @@ export default function VocabList({ vocab, onSelectWord, isShuffled, onToggleShu
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {vocab.map((item, index) => (
+          {vocab.map((item) => (
             <div
               key={item.full_word || item.word}
-              onClick={() => onSelectWord(index)}
+              // 直接传递 item 对象，彻底解决乱序后的错位问题
+              onClick={() => onSelectWord(item)}
               className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md hover:border-indigo-300 transition-all cursor-pointer group flex flex-col justify-between relative overflow-hidden"
             >
               <div className="space-y-2">
