@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Sidebar from './components/Sidebar';
 import VocabList from './components/VocabList';
 import Flashcard from './components/Flashcard';
+import CustomVocabModal from './components/CustomVocabModal';
 
 const RAW_API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
 const API_BASE = RAW_API_BASE.endsWith('/api') ? RAW_API_BASE : `${RAW_API_BASE}/api`;
@@ -27,6 +28,9 @@ export default function App() {
     return localStorage.getItem('vocab_isShuffled') === 'true';
   });
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -72,7 +76,9 @@ export default function App() {
   const filteredVocab = useMemo(() => {
     let list = [...vocab];
 
-    if (bookFilter === 'LEARNED') {
+    if (bookFilter === 'CUSTOM') {
+      list = list.filter((w) => w.source === 'custom');
+    } else if (bookFilter === 'LEARNED') {
       list = list.filter((w) => w.is_learned === 1);
     } else if (bookFilter === 'UNLEARNED') {
       list = list.filter((w) => w.is_learned === 0 && w.is_favorite === 0);
@@ -86,7 +92,7 @@ export default function App() {
         (w) =>
           (w.word && w.word.toLowerCase().includes(query)) ||
           (w.full_word && w.full_word.toLowerCase().includes(query)) ||
-          (w.meaning && w.meaning.toLowerCase().includes(query))
+          (w.pos_meaning && w.pos_meaning.toLowerCase().includes(query))
       );
     }
 
@@ -114,6 +120,11 @@ export default function App() {
   };
 
   const currentWord = filteredVocab[currentIndex] || null;
+
+  const customCount = useMemo(
+    () => vocab.filter((w) => w.source === 'custom').length,
+    [vocab]
+  );
 
   const stats = useMemo(() => {
     const total = vocab.length;
@@ -158,6 +169,57 @@ export default function App() {
     }
   };
 
+  const handleOpenAddModal = () => {
+    setEditingItem(null);
+    setModalOpen(true);
+  };
+
+  const handleOpenEditModal = (item) => {
+    setEditingItem(item);
+    setModalOpen(true);
+  };
+
+  const handleSaveCustom = async (payload) => {
+    const isEdit = Boolean(editingItem);
+    const res = await fetch(`${API_BASE}/vocab/custom`, {
+      method: isEdit ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.detail || '保存失败');
+    }
+    await fetchVocab();
+    if (!isEdit) {
+      setCurrentIndex(0);
+    }
+  };
+
+  const handleDeleteCustom = async (item) => {
+    const targetWord = item?.word;
+    if (!targetWord) return;
+    if (!window.confirm(`确定删除自定义单词 "${targetWord}" 吗？`)) return;
+
+    try {
+      const res = await fetch(`${API_BASE}/vocab/custom`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ word: targetWord }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.detail || '删除失败');
+      }
+      await fetchVocab();
+      setIsFlipped(false);
+      setShowExamples(false);
+    } catch (err) {
+      console.error('删除自定义单词失败:', err);
+      alert(err.message || '删除失败');
+    }
+  };
+
   const toggleFavorite = useCallback(
     async (wordKey) => {
       try {
@@ -181,10 +243,12 @@ export default function App() {
           })
         );
 
-        if (bookFilter !== 'UNLEARNED' && updated.is_favorite === 0) {
-          setCurrentIndex(0);
-        } else if (currentIndex < filteredVocab.length - 1) {
-          handleNext();
+        if (bookFilter !== 'CUSTOM') {
+          if (bookFilter !== 'UNLEARNED' && updated.is_favorite === 0) {
+            setCurrentIndex(0);
+          } else if (currentIndex < filteredVocab.length - 1) {
+            handleNext();
+          }
         }
         setIsFlipped(false);
         setShowExamples(false);
@@ -218,10 +282,12 @@ export default function App() {
           })
         );
 
-        if (bookFilter !== 'UNLEARNED' && updated.is_learned === 0) {
-          setCurrentIndex(0);
-        } else if (currentIndex < filteredVocab.length - 1) {
-          handleNext();
+        if (bookFilter !== 'CUSTOM') {
+          if (bookFilter !== 'UNLEARNED' && updated.is_learned === 0) {
+            setCurrentIndex(0);
+          } else if (currentIndex < filteredVocab.length - 1) {
+            handleNext();
+          }
         }
         setIsFlipped(false);
         setShowExamples(false);
@@ -235,7 +301,7 @@ export default function App() {
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
-      if (viewMode !== 'card') return;
+      if (viewMode !== 'card' || modalOpen) return;
 
       if (e.code === 'ArrowRight') handleNext();
       if (e.code === 'ArrowLeft') handlePrev();
@@ -256,7 +322,7 @@ export default function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [viewMode, handleNext, handlePrev, currentWord, toggleLearned, toggleFavorite]);
+  }, [viewMode, modalOpen, handleNext, handlePrev, currentWord, toggleLearned, toggleFavorite]);
 
   const handleResetProgress = async () => {
     if (window.confirm('确定要重置所有学习进度吗？')) {
@@ -275,6 +341,8 @@ export default function App() {
       <Sidebar
         bookFilter={bookFilter}
         setBookFilter={handleFilterChange}
+        customCount={customCount}
+        onOpenAddModal={handleOpenAddModal}
         stats={stats}
         onReset={handleResetProgress}
         isOpen={isSidebarOpen}
@@ -289,7 +357,12 @@ export default function App() {
           ☰ 菜单
         </button>
         <span className="font-extrabold text-slate-900 text-sm">🇩🇪 德语背单词</span>
-        <div className="w-12"></div>
+        <button
+          onClick={handleOpenAddModal}
+          className="px-3 py-1.5 bg-indigo-600 text-white rounded-xl text-xs font-bold"
+        >
+          ＋ 添加
+        </button>
       </header>
 
       <main className="flex-1 flex flex-col items-center p-6 md:p-10">
@@ -312,13 +385,26 @@ export default function App() {
         ) : filteredVocab.length === 0 && searchQuery === '' ? (
           <div className="my-auto text-center p-10 bg-white rounded-3xl border border-slate-200 shadow-sm">
             <h3 className="font-black text-slate-900 text-lg mb-2">当前分类列表已空</h3>
-            <p className="text-slate-500 text-xs mb-6">太棒了！该分类下没有需要学习的单词了。</p>
-            <button
-              onClick={() => handleFilterChange('UNLEARNED')}
-              className="px-6 py-2.5 bg-indigo-600 text-white rounded-xl text-xs font-bold shadow-md shadow-indigo-100"
-            >
-              切换至待学习
-            </button>
+            <p className="text-slate-500 text-xs mb-6">
+              {bookFilter === 'CUSTOM'
+                ? '还没有自定义生词，点击下方按钮添加第一个单词吧。'
+                : '太棒了！该分类下没有需要学习的单词了。'}
+            </p>
+            {bookFilter === 'CUSTOM' ? (
+              <button
+                onClick={handleOpenAddModal}
+                className="px-6 py-2.5 bg-indigo-600 text-white rounded-xl text-xs font-bold shadow-md shadow-indigo-100"
+              >
+                ＋ 添加自定义单词
+              </button>
+            ) : (
+              <button
+                onClick={() => handleFilterChange('UNLEARNED')}
+                className="px-6 py-2.5 bg-indigo-600 text-white rounded-xl text-xs font-bold shadow-md shadow-indigo-100"
+              >
+                切换至待学习
+              </button>
+            )}
           </div>
         ) : viewMode === 'list' ? (
           <div className="w-full max-w-2xl flex flex-col gap-4">
@@ -342,13 +428,15 @@ export default function App() {
 
             {filteredVocab.length === 0 ? (
               <div className="text-center p-10 bg-white rounded-3xl border border-slate-200 shadow-sm">
-                <p className="text-slate-500 text-xs">没有找到与 &quot;{searchQuery}&quot; 相关的单词</p>
+                <p className="text-slate-500 text-xs">没有找到与 "{searchQuery}" 相关的单词</p>
               </div>
             ) : (
               <VocabList
                 vocab={filteredVocab}
                 isShuffled={isShuffled}
                 onToggleShuffle={() => setIsShuffled(!isShuffled)}
+                onEditCustom={handleOpenEditModal}
+                onDeleteCustom={handleDeleteCustom}
                 onSelectWord={(selectedItem) => {
                   const index = filteredVocab.findIndex(
                     (w) => (w.full_word || w.word) === (selectedItem.full_word || selectedItem.word)
@@ -375,6 +463,8 @@ export default function App() {
               onToggleExamples={() => setShowExamples(!showExamples)}
               onBackToList={() => setViewMode('list')}
               onSpeak={() => currentWord && handleSpeakWord(currentWord.full_word)}
+              onEditCustom={handleOpenEditModal}
+              onDeleteCustom={handleDeleteCustom}
             />
 
             {filteredVocab.length > 0 && (
@@ -421,6 +511,16 @@ export default function App() {
           </div>
         )}
       </main>
+
+      <CustomVocabModal
+        open={modalOpen}
+        initialData={editingItem}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingItem(null);
+        }}
+        onSave={handleSaveCustom}
+      />
     </div>
   );
 }

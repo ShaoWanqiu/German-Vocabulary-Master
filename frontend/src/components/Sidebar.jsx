@@ -1,6 +1,15 @@
 import React from 'react';
 
-export default function Sidebar({ bookFilter, setBookFilter, stats, onReset, isOpen, onClose }) {
+export default function Sidebar({
+  bookFilter,
+  setBookFilter,
+  customCount = 0,
+  onOpenAddModal,
+  stats,
+  onReset,
+  isOpen,
+  onClose,
+}) {
   const safeStats = {
     total: stats?.total ?? 0,
     learned: stats?.learned ?? 0,
@@ -13,6 +22,7 @@ export default function Sidebar({ bookFilter, setBookFilter, stats, onReset, isO
     { key: 'UNLEARNED', label: '待学习', count: safeStats.unlearned, icon: '⏳' },
     { key: 'LEARNED', label: '已掌握', count: safeStats.learned, icon: '✅' },
     { key: 'FAV', label: '我的生词本', count: safeStats.favorite, icon: '⭐' },
+    { key: 'CUSTOM', label: '自定义生词', count: customCount, icon: '✍️' },
   ];
 
   return (
@@ -92,6 +102,20 @@ export default function Sidebar({ bookFilter, setBookFilter, stats, onReset, isO
               );
             })}
           </nav>
+
+          {/* 添加自定义单词按钮 */}
+          {onOpenAddModal && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenAddModal();
+                if (onClose) onClose();
+              }}
+              className="w-full py-2.5 px-4 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-sm shadow-indigo-200 transition-all flex items-center justify-center gap-1.5"
+            >
+              <span>＋</span> 添加单词
+            </button>
+          )}
         </div>
 
         {/* 底部重置按钮 */}

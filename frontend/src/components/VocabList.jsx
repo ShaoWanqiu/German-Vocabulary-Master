@@ -1,6 +1,13 @@
 import React from 'react';
 
-export default function VocabList({ vocab, onSelectWord, isShuffled, onToggleShuffle }) {
+export default function VocabList({
+  vocab,
+  onSelectWord,
+  isShuffled,
+  onToggleShuffle,
+  onEditCustom,
+  onDeleteCustom,
+}) {
   const getArticleBadge = (article) => {
     switch (article?.toLowerCase()) {
       case 'der':
@@ -49,8 +56,8 @@ export default function VocabList({ vocab, onSelectWord, isShuffled, onToggleShu
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {vocab.map((item, idx) => {
-            const stableKey =
-              item.id ?? `${item.article || ''}_${item.full_word || item.word}_${idx}`;
+            const isCustom = item.source === 'custom';
+            const stableKey = `${item.source || 'csv'}_${item.full_word || item.word}_${item.id ?? idx}`;
 
             return (
               <div
@@ -67,8 +74,8 @@ export default function VocabList({ vocab, onSelectWord, isShuffled, onToggleShu
                 className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md hover:border-indigo-300 transition-all cursor-pointer group flex flex-col justify-between relative overflow-hidden"
               >
                 <div className="space-y-2">
-                  <div className="flex justify-between items-start">
-                    <div className="flex items-center gap-2">
+                  <div className="flex justify-between items-start gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       {item.article && (
                         <span
                           className={`text-[10px] font-black px-2 py-0.5 rounded-md border uppercase ${getArticleBadge(
@@ -81,9 +88,14 @@ export default function VocabList({ vocab, onSelectWord, isShuffled, onToggleShu
                       <h3 className="text-xl font-black text-slate-900 group-hover:text-indigo-600 transition-colors">
                         {item.word}
                       </h3>
+                      {isCustom && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-600 border border-indigo-100">
+                          自定义
+                        </span>
+                      )}
                     </div>
 
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1 shrink-0">
                       {item.is_favorite === 1 && (
                         <span className="text-amber-400 text-sm">★ 生词</span>
                       )}
@@ -104,9 +116,39 @@ export default function VocabList({ vocab, onSelectWord, isShuffled, onToggleShu
 
                 <div className="mt-4 pt-3 border-t border-slate-100 flex justify-between items-center text-[10px] text-slate-400 font-medium">
                   <span>点击进入卡片学习</span>
-                  <span className="group-hover:translate-x-1 transition-transform text-indigo-500 font-bold">
-                    →
-                  </span>
+
+                  {isCustom && (onEditCustom || onDeleteCustom) ? (
+                    <div className="flex items-center gap-2">
+                      {onEditCustom && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onEditCustom(item);
+                          }}
+                          className="text-indigo-600 hover:underline font-bold"
+                        >
+                          编辑
+                        </button>
+                      )}
+                      {onDeleteCustom && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteCustom(item);
+                          }}
+                          className="text-rose-500 hover:underline font-bold"
+                        >
+                          删除
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="group-hover:translate-x-1 transition-transform text-indigo-500 font-bold">
+                      →
+                    </span>
+                  )}
                 </div>
               </div>
             );
