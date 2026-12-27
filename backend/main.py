@@ -2,8 +2,8 @@ import csv
 import io
 import os
 import random
-import sqlite3
 from pathlib import Path
+from typing import Optional
 
 import requests
 from dotenv import load_dotenv
@@ -12,6 +12,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from gtts import gTTS
 from pydantic import BaseModel
+from pymongo import MongoClient
+from pymongo.errors import PyMongoError
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -21,57 +23,66 @@ if not os.getenv("OPENROUTER_API_KEY"):
 
 app = FastAPI(title="German Vocab API")
 
+cors_raw = os.getenv("CORS_ORIGINS", "*").strip()
+allow_origins = (
+    ["*"]
+    if cors_raw == "*"
+    else [origin.strip() for origin in cors_raw.split(",") if origin.strip()]
+)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=allow_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-DB_PATH = BASE_DIR / "user_progress.db"
 CSV_PATH = BASE_DIR / "german_vocab.csv"
+
+MONGODB_URI = os.getenv("MONGODB_URI", "mongodb://localhost:27017").strip()
+MONGODB_DB = os.getenv("MONGODB_DB", "german_vocab").strip()
 
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
 OPENROUTER_BASE_URL = os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
 OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "deepseek/deepseek-chat")
 API_URL = f"{OPENROUTER_BASE_URL}/chat/completions"
 
+_mongo_client: Optional[MongoClient] = None
+_indexes_ready = False
+
 
 def get_db():
-    conn = sqlite3.connect(str(DB_PATH))
-    conn.row_factory = sqlite3.Row
-    return conn
+    global _mongo_client, _indexes_ready
+    if not MONGODB_URI:
+        raise HTTPException(status_code=500, detail="MONGODB_URI is not configured")
+
+    if _mongo_client is None:
+        _mongo_client = MongoClient(MONGODB_URI, serverSelectionTimeoutMS=5000)
+
+    db = _mongo_client[MONGODB_DB]
+    if not _indexes_ready:
+        try:
+            db["user_progress"].create_index("word", unique=True)
+            db["ai_explanations"].create_index("word", unique=True)
+            _indexes_ready = True
+        except PyMongoError as e:
+            raise HTTPException(status_code=503, detail=f"MongoDB index error: {str(e)}")
+
+    return db
 
 
-def init_db():
-    conn = get_db()
-    cursor = conn.cursor()
-    cursor.execute(
-        """
-        CREATE TABLE IF NOT EXISTS user_progress (
-            word TEXT PRIMARY KEY,
-            is_learned INTEGER DEFAULT 0,
-            is_favorite INTEGER DEFAULT 0
-        )
-        """
-    )
-    cursor.execute(
-        """
-        CREATE TABLE IF NOT EXISTS ai_explanations (
-            word TEXT PRIMARY KEY,
-            explanation TEXT
-        )
-        """
-    )
-    conn.commit()
-    conn.close()
+@app.get("/health")
+def health_check():
+    db = get_db()
+    try:
+        db.command("ping")
+        return {"status": "ok", "database": MONGODB_DB}
+    except PyMongoError as e:
+        raise HTTPException(status_code=503, detail=f"MongoDB ping failed: {str(e)}")
 
 
-init_db()
-
-
-def resolve_csv_path() -> Path | None:
+def resolve_csv_path() -> Optional[Path]:
     if CSV_PATH.exists():
         return CSV_PATH
     parent_csv = BASE_DIR.parent / "german_vocab.csv"
@@ -120,17 +131,20 @@ def get_vocab(shuffle: bool = Query(False, description="是否在后端打乱顺
     if shuffle:
         random.shuffle(words)
 
-    conn = get_db()
-    cursor = conn.cursor()
-    cursor.execute("SELECT word, is_learned, is_favorite FROM user_progress")
-    progress_map = {row["word"]: dict(row) for row in cursor.fetchall()}
-    conn.close()
+    db = get_db()
+    try:
+        docs = db["user_progress"].find(
+            {}, {"_id": 0, "word": 1, "is_learned": 1, "is_favorite": 1}
+        )
+        progress_map = {doc["word"]: doc for doc in docs}
+    except PyMongoError as e:
+        raise HTTPException(status_code=503, detail=f"MongoDB read error: {str(e)}")
 
     for item in words:
         key = item["full_word"] if item["full_word"] else item["word"]
         w_status = progress_map.get(key, {})
-        item["is_learned"] = w_status.get("is_learned", 0)
-        item["is_favorite"] = w_status.get("is_favorite", 0)
+        item["is_learned"] = int(w_status.get("is_learned", 0))
+        item["is_favorite"] = int(w_status.get("is_favorite", 0))
 
     return words
 
@@ -145,28 +159,25 @@ def toggle_favorite(data: StatusUpdate):
     if not word:
         raise HTTPException(status_code=400, detail="Word cannot be empty")
 
-    conn = get_db()
-    cursor = conn.cursor()
-    cursor.execute("SELECT is_favorite, is_learned FROM user_progress WHERE word = ?", (word,))
-    row = cursor.fetchone()
+    db = get_db()
+    col = db["user_progress"]
+    try:
+        doc = col.find_one({"word": word}, {"_id": 0, "is_favorite": 1, "is_learned": 1})
+        if doc:
+            new_fav = 0 if doc.get("is_favorite") else 1
+            new_learned = 0 if new_fav == 1 else int(doc.get("is_learned", 0))
+        else:
+            new_fav = 1
+            new_learned = 0
 
-    if row:
-        new_fav = 0 if row["is_favorite"] else 1
-        new_learned = 0 if new_fav == 1 else row["is_learned"]
-        cursor.execute(
-            "UPDATE user_progress SET is_favorite = ?, is_learned = ? WHERE word = ?",
-            (new_fav, new_learned, word),
+        col.update_one(
+            {"word": word},
+            {"$set": {"word": word, "is_favorite": new_fav, "is_learned": new_learned}},
+            upsert=True,
         )
-    else:
-        new_fav = 1
-        new_learned = 0
-        cursor.execute(
-            "INSERT INTO user_progress (word, is_favorite, is_learned) VALUES (?, ?, ?)",
-            (word, new_fav, new_learned),
-        )
+    except PyMongoError as e:
+        raise HTTPException(status_code=503, detail=f"MongoDB write error: {str(e)}")
 
-    conn.commit()
-    conn.close()
     return {"word": word, "is_favorite": new_fav, "is_learned": new_learned}
 
 
@@ -176,38 +187,35 @@ def toggle_learned(data: StatusUpdate):
     if not word:
         raise HTTPException(status_code=400, detail="Word cannot be empty")
 
-    conn = get_db()
-    cursor = conn.cursor()
-    cursor.execute("SELECT is_learned, is_favorite FROM user_progress WHERE word = ?", (word,))
-    row = cursor.fetchone()
+    db = get_db()
+    col = db["user_progress"]
+    try:
+        doc = col.find_one({"word": word}, {"_id": 0, "is_learned": 1, "is_favorite": 1})
+        if doc:
+            new_learned = 0 if doc.get("is_learned") else 1
+            new_fav = 0 if new_learned == 1 else int(doc.get("is_favorite", 0))
+        else:
+            new_learned = 1
+            new_fav = 0
 
-    if row:
-        new_learned = 0 if row["is_learned"] else 1
-        new_fav = 0 if new_learned == 1 else row["is_favorite"]
-        cursor.execute(
-            "UPDATE user_progress SET is_learned = ?, is_favorite = ? WHERE word = ?",
-            (new_learned, new_fav, word),
+        col.update_one(
+            {"word": word},
+            {"$set": {"word": word, "is_learned": new_learned, "is_favorite": new_fav}},
+            upsert=True,
         )
-    else:
-        new_learned = 1
-        new_fav = 0
-        cursor.execute(
-            "INSERT INTO user_progress (word, is_learned, is_favorite) VALUES (?, ?, ?)",
-            (word, new_learned, new_fav),
-        )
+    except PyMongoError as e:
+        raise HTTPException(status_code=503, detail=f"MongoDB write error: {str(e)}")
 
-    conn.commit()
-    conn.close()
     return {"word": word, "is_learned": new_learned, "is_favorite": new_fav}
 
 
 @app.post("/api/vocab/reset")
 def reset_progress():
-    conn = get_db()
-    cursor = conn.cursor()
-    cursor.execute("DELETE FROM user_progress")
-    conn.commit()
-    conn.close()
+    db = get_db()
+    try:
+        db["user_progress"].delete_many({})
+    except PyMongoError as e:
+        raise HTTPException(status_code=503, detail=f"MongoDB delete error: {str(e)}")
     return {"message": "Reset successful"}
 
 
@@ -238,12 +246,12 @@ def text_to_speech(req: TTSRequest):
 
 @app.get("/api/ai/cache/{word:path}")
 def get_ai_cache(word: str):
-    conn = get_db()
-    cursor = conn.cursor()
-    cursor.execute("SELECT explanation FROM ai_explanations WHERE word = ?", (word,))
-    row = cursor.fetchone()
-    conn.close()
-    return {"explanation": row["explanation"] if row else None}
+    db = get_db()
+    try:
+        doc = db["ai_explanations"].find_one({"word": word}, {"_id": 0, "explanation": 1})
+    except PyMongoError as e:
+        raise HTTPException(status_code=503, detail=f"MongoDB read error: {str(e)}")
+    return {"explanation": doc["explanation"] if doc else None}
 
 
 class AISaveRequest(BaseModel):
@@ -257,14 +265,15 @@ def save_ai_explanation(data: AISaveRequest):
     if not word:
         raise HTTPException(status_code=400, detail="Word cannot be empty")
 
-    conn = get_db()
-    cursor = conn.cursor()
-    cursor.execute(
-        "INSERT OR REPLACE INTO ai_explanations (word, explanation) VALUES (?, ?)",
-        (word, data.explanation),
-    )
-    conn.commit()
-    conn.close()
+    db = get_db()
+    try:
+        db["ai_explanations"].update_one(
+            {"word": word},
+            {"$set": {"word": word, "explanation": data.explanation}},
+            upsert=True,
+        )
+    except PyMongoError as e:
+        raise HTTPException(status_code=503, detail=f"MongoDB write error: {str(e)}")
     return {"status": "saved"}
 
 

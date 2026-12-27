@@ -9,3 +9,5 @@ gtts
 # PDF 解析与数据处理库
 pdfplumber>=0.10.0
 pandas>=2.0.0
+
+pymongo
