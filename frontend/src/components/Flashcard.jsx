@@ -1,5 +1,8 @@
 import React, { useState, useEffect } from 'react';
 
+const RAW_API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
+const API_BASE = RAW_API_BASE.endsWith('/api') ? RAW_API_BASE : `${RAW_API_BASE}/api`;
+
 export default function Flashcard({ 
   wordData, 
   isFlipped, 
@@ -18,7 +21,7 @@ export default function Flashcard({
   useEffect(() => {
     setAiText('');
     setShowAiModal(false);
-  }, [wordData?.word]);
+  }, [wordData?.full_word, wordData?.word]);
 
   const handleSpeak = (e) => {
     e.stopPropagation();
@@ -36,7 +39,7 @@ export default function Flashcard({
     setShowAiModal(true);
     setLoadingAi(true);
     try {
-      const res = await fetch('http://127.0.0.1:8000/api/ai/explain', {
+      const res = await fetch(`${API_BASE}/ai/explain`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -44,6 +47,7 @@ export default function Flashcard({
           meaning: wordData.pos_meaning || ''
         })
       });
+      if (!res.ok) throw new Error(`HTTP Error ${res.status}`);
       const data = await res.json();
       setAiText(data.explanation);
     } catch (err) {

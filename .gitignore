@@ -5,11 +5,19 @@ Thumbs.db
 # 依赖包文件夹
 node_modules/
 venv/
+.venv/
 __pycache__/
 
 # 环境变量及敏感配置文件
 .env
+.env.*
+!.env.example
 config.json
+
+# 本地数据库与临时图标源图
+*.db
+*.sqlite3
+icon-src.*
 
 # 编译/打包输出目录
 dist/

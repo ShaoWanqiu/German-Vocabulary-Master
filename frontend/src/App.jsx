@@ -3,11 +3,12 @@ import Sidebar from './components/Sidebar';
 import VocabList from './components/VocabList';
 import Flashcard from './components/Flashcard';
 
-const API_BASE = 'http://127.0.0.1:8000/api';
+const RAW_API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
+const API_BASE = RAW_API_BASE.endsWith('/api') ? RAW_API_BASE : `${RAW_API_BASE}/api`;
 
 export default function App() {
   const [vocab, setVocab] = useState([]);
-  
+
   const [viewMode, setViewMode] = useState(() => {
     return localStorage.getItem('vocab_viewMode') || 'list';
   });
@@ -26,7 +27,7 @@ export default function App() {
     return localStorage.getItem('vocab_isShuffled') === 'true';
   });
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -56,8 +57,8 @@ export default function App() {
       const data = await res.json();
       setVocab(data);
     } catch (err) {
-      console.error("加载词库失败:", err);
-      setError("无法连接后端服务 (127.0.0.1:8000)");
+      console.error('加载词库失败:', err);
+      setError(`无法连接后端服务 (${RAW_API_BASE})`);
     } finally {
       setLoading(false);
     }
@@ -70,24 +71,25 @@ export default function App() {
 
   const filteredVocab = useMemo(() => {
     let list = [...vocab];
-    
+
     if (bookFilter === 'LEARNED') {
-      list = list.filter(w => w.is_learned === 1);
+      list = list.filter((w) => w.is_learned === 1);
     } else if (bookFilter === 'UNLEARNED') {
-      list = list.filter(w => w.is_learned === 0 && w.is_favorite === 0);
+      list = list.filter((w) => w.is_learned === 0 && w.is_favorite === 0);
     } else if (bookFilter === 'FAV') {
-      list = list.filter(w => w.is_favorite === 1);
+      list = list.filter((w) => w.is_favorite === 1);
     }
 
     if (searchQuery.trim() !== '') {
       const query = searchQuery.toLowerCase();
-      list = list.filter(w => 
-        (w.word && w.word.toLowerCase().includes(query)) ||
-        (w.full_word && w.full_word.toLowerCase().includes(query)) ||
-        (w.meaning && w.meaning.toLowerCase().includes(query))
+      list = list.filter(
+        (w) =>
+          (w.word && w.word.toLowerCase().includes(query)) ||
+          (w.full_word && w.full_word.toLowerCase().includes(query)) ||
+          (w.meaning && w.meaning.toLowerCase().includes(query))
       );
     }
-    
+
     return list;
   }, [vocab, bookFilter, searchQuery]);
 
@@ -109,23 +111,22 @@ export default function App() {
     setCurrentIndex(0);
     setIsFlipped(false);
     setShowExamples(false);
-    fetchVocab();
   };
 
   const currentWord = filteredVocab[currentIndex] || null;
 
   const stats = useMemo(() => {
     const total = vocab.length;
-    const learned = vocab.filter(w => w.is_learned === 1).length;
-    const favorite = vocab.filter(w => w.is_favorite === 1).length;
-    const unlearned = vocab.filter(w => w.is_learned === 0 && w.is_favorite === 0).length;
+    const learned = vocab.filter((w) => w.is_learned === 1).length;
+    const favorite = vocab.filter((w) => w.is_favorite === 1).length;
+    const unlearned = vocab.filter((w) => w.is_learned === 0 && w.is_favorite === 0).length;
     const percent = total > 0 ? ((learned / total) * 100).toFixed(0) : 0;
     return { total, learned, favorite, unlearned, percent };
   }, [vocab]);
 
   const handleNext = useCallback(() => {
     if (currentIndex < filteredVocab.length - 1) {
-      setCurrentIndex(prev => prev + 1);
+      setCurrentIndex((prev) => prev + 1);
       setIsFlipped(false);
       setShowExamples(false);
     }
@@ -133,7 +134,7 @@ export default function App() {
 
   const handlePrev = useCallback(() => {
     if (currentIndex > 0) {
-      setCurrentIndex(prev => prev - 1);
+      setCurrentIndex((prev) => prev - 1);
       setIsFlipped(false);
       setShowExamples(false);
     }
@@ -145,87 +146,91 @@ export default function App() {
       const res = await fetch(`${API_BASE}/vocab/tts`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ word: wordText })
+        body: JSON.stringify({ word: wordText }),
       });
-      if (!res.ok) throw new Error("语音生成失败");
+      if (!res.ok) throw new Error('语音生成失败');
       const blob = await res.blob();
       const audioUrl = URL.createObjectURL(blob);
       const audio = new Audio(audioUrl);
       audio.play();
     } catch (e) {
-      console.error("播放音频出错:", e);
+      console.error('播放音频出错:', e);
     }
   };
 
-  const toggleFavorite = async (wordKey) => {
-    try {
-      const res = await fetch(`${API_BASE}/vocab/favorite`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ word: wordKey })
-      });
-      const updated = await res.json();
-      
-      setVocab(prev => prev.map(w => {
-        if (w.full_word === wordKey || w.word === wordKey) {
-          return { 
-            ...w, 
-            is_favorite: updated.is_favorite, 
-            is_learned: updated.is_learned 
-          };
-        }
-        return w;
-      }));
+  const toggleFavorite = useCallback(
+    async (wordKey) => {
+      try {
+        const res = await fetch(`${API_BASE}/vocab/favorite`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ word: wordKey }),
+        });
+        const updated = await res.json();
 
-      if (bookFilter !== 'UNLEARNED' && updated.is_favorite === 0) {
-        setCurrentIndex(0);
-      } else {
-        if (currentIndex < filteredVocab.length - 1) {
+        setVocab((prev) =>
+          prev.map((w) => {
+            if (w.full_word === wordKey || w.word === wordKey) {
+              return {
+                ...w,
+                is_favorite: updated.is_favorite,
+                is_learned: updated.is_learned,
+              };
+            }
+            return w;
+          })
+        );
+
+        if (bookFilter !== 'UNLEARNED' && updated.is_favorite === 0) {
+          setCurrentIndex(0);
+        } else if (currentIndex < filteredVocab.length - 1) {
           handleNext();
         }
+        setIsFlipped(false);
+        setShowExamples(false);
+      } catch (e) {
+        console.error('更新收藏失败', e);
       }
-      setIsFlipped(false);
-      setShowExamples(false);
+    },
+    [bookFilter, currentIndex, filteredVocab.length, handleNext]
+  );
 
-    } catch (e) {
-      console.error("更新收藏失败", e);
-    }
-  };
+  const toggleLearned = useCallback(
+    async (wordKey) => {
+      try {
+        const res = await fetch(`${API_BASE}/vocab/learned`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ word: wordKey }),
+        });
+        const updated = await res.json();
 
-  const toggleLearned = async (wordKey) => {
-    try {
-      const res = await fetch(`${API_BASE}/vocab/learned`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ word: wordKey })
-      });
-      const updated = await res.json();
-      
-      setVocab(prev => prev.map(w => {
-        if (w.full_word === wordKey || w.word === wordKey) {
-          return { 
-            ...w, 
-            is_learned: updated.is_learned, 
-            is_favorite: updated.is_favorite 
-          };
-        }
-        return w;
-      }));
+        setVocab((prev) =>
+          prev.map((w) => {
+            if (w.full_word === wordKey || w.word === wordKey) {
+              return {
+                ...w,
+                is_learned: updated.is_learned,
+                is_favorite: updated.is_favorite,
+              };
+            }
+            return w;
+          })
+        );
 
-      if (bookFilter !== 'UNLEARNED' && updated.is_learned === 0) {
-        setCurrentIndex(0);
-      } else {
-        if (currentIndex < filteredVocab.length - 1) {
+        if (bookFilter !== 'UNLEARNED' && updated.is_learned === 0) {
+          setCurrentIndex(0);
+        } else if (currentIndex < filteredVocab.length - 1) {
           handleNext();
         }
+        setIsFlipped(false);
+        setShowExamples(false);
+      } catch (e) {
+        console.error('更新学习状态失败', e);
       }
-      setIsFlipped(false);
-      setShowExamples(false);
-
-    } catch (e) {
-      console.error("更新学习状态失败", e);
-    }
-  };
+    },
+    [bookFilter, currentIndex, filteredVocab.length, handleNext]
+  );
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -236,10 +241,10 @@ export default function App() {
       if (e.code === 'ArrowLeft') handlePrev();
       if (e.code === 'Space') {
         e.preventDefault();
-        setIsFlipped(prev => !prev);
+        setIsFlipped((prev) => !prev);
       }
       if (e.key === 'e' || e.key === 'E') {
-        setShowExamples(prev => !prev);
+        setShowExamples((prev) => !prev);
       }
       if (e.key === 'l' || e.key === 'L') {
         if (currentWord) toggleLearned(currentWord.full_word || currentWord.word);
@@ -251,16 +256,16 @@ export default function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [viewMode, handleNext, handlePrev, currentWord, filteredVocab.length]);
+  }, [viewMode, handleNext, handlePrev, currentWord, toggleLearned, toggleFavorite]);
 
   const handleResetProgress = async () => {
-    if (window.confirm("确定要重置所有学习进度吗？")) {
+    if (window.confirm('确定要重置所有学习进度吗？')) {
       try {
         await fetch(`${API_BASE}/vocab/reset`, { method: 'POST' });
-        setVocab(prev => prev.map(w => ({ ...w, is_learned: 0, is_favorite: 0 })));
+        setVocab((prev) => prev.map((w) => ({ ...w, is_learned: 0, is_favorite: 0 })));
         setCurrentIndex(0);
       } catch (e) {
-        console.error("重置失败", e);
+        console.error('重置失败', e);
       }
     }
   };
@@ -277,7 +282,10 @@ export default function App() {
       />
 
       <header className="p-4 bg-white border-b border-slate-200 flex justify-between items-center md:hidden">
-        <button onClick={() => setIsSidebarOpen(true)} className="px-3 py-1.5 bg-slate-100 rounded-xl text-xs font-bold">
+        <button
+          onClick={() => setIsSidebarOpen(true)}
+          className="px-3 py-1.5 bg-slate-100 rounded-xl text-xs font-bold"
+        >
           ☰ 菜单
         </button>
         <span className="font-extrabold text-slate-900 text-sm">🇩🇪 德语背单词</span>
@@ -294,13 +302,21 @@ export default function App() {
           <div className="my-auto bg-white border border-rose-200 p-8 rounded-3xl max-w-md text-center shadow-xl space-y-4">
             <p className="font-bold text-slate-900">未连接后端</p>
             <p className="text-xs text-slate-500">{error}</p>
-            <button onClick={fetchVocab} className="px-6 py-2 bg-slate-900 text-white text-xs font-bold rounded-2xl">重试</button>
+            <button
+              onClick={fetchVocab}
+              className="px-6 py-2 bg-slate-900 text-white text-xs font-bold rounded-2xl"
+            >
+              重试
+            </button>
           </div>
         ) : filteredVocab.length === 0 && searchQuery === '' ? (
           <div className="my-auto text-center p-10 bg-white rounded-3xl border border-slate-200 shadow-sm">
             <h3 className="font-black text-slate-900 text-lg mb-2">当前分类列表已空</h3>
             <p className="text-slate-500 text-xs mb-6">太棒了！该分类下没有需要学习的单词了。</p>
-            <button onClick={() => handleFilterChange('UNLEARNED')} className="px-6 py-2.5 bg-indigo-600 text-white rounded-xl text-xs font-bold shadow-md shadow-indigo-100">
+            <button
+              onClick={() => handleFilterChange('UNLEARNED')}
+              className="px-6 py-2.5 bg-indigo-600 text-white rounded-xl text-xs font-bold shadow-md shadow-indigo-100"
+            >
               切换至待学习
             </button>
           </div>
@@ -315,7 +331,7 @@ export default function App() {
                 className="w-full px-4 py-3 bg-white border border-slate-200 rounded-2xl text-xs font-medium shadow-sm focus:outline-none focus:border-indigo-600 transition-colors"
               />
               {searchQuery && (
-                <button 
+                <button
                   onClick={() => setSearchQuery('')}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-600 px-2 py-1"
                 >
@@ -326,7 +342,7 @@ export default function App() {
 
             {filteredVocab.length === 0 ? (
               <div className="text-center p-10 bg-white rounded-3xl border border-slate-200 shadow-sm">
-                <p className="text-slate-500 text-xs">没有找到与 "{searchQuery}" 相关的单词</p>
+                <p className="text-slate-500 text-xs">没有找到与 &quot;{searchQuery}&quot; 相关的单词</p>
               </div>
             ) : (
               <VocabList
@@ -335,7 +351,7 @@ export default function App() {
                 onToggleShuffle={() => setIsShuffled(!isShuffled)}
                 onSelectWord={(selectedItem) => {
                   const index = filteredVocab.findIndex(
-                    w => (w.full_word || w.word) === (selectedItem.full_word || selectedItem.word)
+                    (w) => (w.full_word || w.word) === (selectedItem.full_word || selectedItem.word)
                   );
                   if (index !== -1) {
                     setCurrentIndex(index);
@@ -387,10 +403,18 @@ export default function App() {
 
                 <div className="hidden sm:flex items-center gap-3 text-[10px] font-medium text-slate-400 bg-white px-4 py-2 rounded-full border border-slate-200 shadow-2xs">
                   <span>快捷键:</span>
-                  <span><kbd className="px-1 bg-slate-100 rounded text-slate-600">Space</kbd> 翻面</span>
-                  <span><kbd className="px-1 bg-slate-100 rounded text-slate-600">E</kbd> 例句与拓展</span>
-                  <span><kbd className="px-1 bg-slate-100 rounded text-slate-600">L</kbd> 标记已掌握</span>
-                  <span><kbd className="px-1 bg-slate-100 rounded text-slate-600">S</kbd> 加入生词本</span>
+                  <span>
+                    <kbd className="px-1 bg-slate-100 rounded text-slate-600">Space</kbd> 翻面
+                  </span>
+                  <span>
+                    <kbd className="px-1 bg-slate-100 rounded text-slate-600">E</kbd> 例句与拓展
+                  </span>
+                  <span>
+                    <kbd className="px-1 bg-slate-100 rounded text-slate-600">L</kbd> 标记已掌握
+                  </span>
+                  <span>
+                    <kbd className="px-1 bg-slate-100 rounded text-slate-600">S</kbd> 加入生词本
+                  </span>
                 </div>
               </div>
             )}
