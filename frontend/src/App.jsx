@@ -18,6 +18,7 @@ export default function App() {
   const [bookFilter, setBookFilter] = useState(() => {
     return localStorage.getItem('vocab_bookFilter') || 'UNLEARNED';
   });
+  const [searchQuery, setSearchQuery] = useState('');
 
   const [isFlipped, setIsFlipped] = useState(false);
   const [showExamples, setShowExamples] = useState(false);
@@ -77,9 +78,18 @@ export default function App() {
     } else if (bookFilter === 'FAV') {
       list = list.filter(w => w.is_favorite === 1);
     }
+
+    if (searchQuery.trim() !== '') {
+      const query = searchQuery.toLowerCase();
+      list = list.filter(w => 
+        (w.word && w.word.toLowerCase().includes(query)) ||
+        (w.full_word && w.full_word.toLowerCase().includes(query)) ||
+        (w.meaning && w.meaning.toLowerCase().includes(query))
+      );
+    }
     
     return list;
-  }, [vocab, bookFilter]);
+  }, [vocab, bookFilter, searchQuery]);
 
   useEffect(() => {
     if (viewMode === 'card') {
@@ -94,6 +104,7 @@ export default function App() {
 
   const handleFilterChange = (newFilter) => {
     setBookFilter(newFilter);
+    setSearchQuery('');
     setViewMode('list');
     setCurrentIndex(0);
     setIsFlipped(false);
@@ -285,7 +296,7 @@ export default function App() {
             <p className="text-xs text-slate-500">{error}</p>
             <button onClick={fetchVocab} className="px-6 py-2 bg-slate-900 text-white text-xs font-bold rounded-2xl">重试</button>
           </div>
-        ) : filteredVocab.length === 0 ? (
+        ) : filteredVocab.length === 0 && searchQuery === '' ? (
           <div className="my-auto text-center p-10 bg-white rounded-3xl border border-slate-200 shadow-sm">
             <h3 className="font-black text-slate-900 text-lg mb-2">当前分类列表已空</h3>
             <p className="text-slate-500 text-xs mb-6">太棒了！该分类下没有需要学习的单词了。</p>
@@ -294,23 +305,48 @@ export default function App() {
             </button>
           </div>
         ) : viewMode === 'list' ? (
-          <VocabList
-            vocab={filteredVocab}
-            isShuffled={isShuffled}
-            onToggleShuffle={() => setIsShuffled(!isShuffled)}
-            onSelectWord={(selectedItem) => {
-              // 通过匹配对象，准确定位其在过滤后列表中的索引
-              const index = filteredVocab.findIndex(
-                w => (w.full_word || w.word) === (selectedItem.full_word || selectedItem.word)
-              );
-              if (index !== -1) {
-                setCurrentIndex(index);
-                setViewMode('card');
-                setIsFlipped(false);
-                setShowExamples(false);
-              }
-            }}
-          />
+          <div className="w-full max-w-2xl flex flex-col gap-4">
+            <div className="relative">
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="🔍 搜索德语单词..."
+                className="w-full px-4 py-3 bg-white border border-slate-200 rounded-2xl text-xs font-medium shadow-sm focus:outline-none focus:border-indigo-600 transition-colors"
+              />
+              {searchQuery && (
+                <button 
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-600 px-2 py-1"
+                >
+                  清除
+                </button>
+              )}
+            </div>
+
+            {filteredVocab.length === 0 ? (
+              <div className="text-center p-10 bg-white rounded-3xl border border-slate-200 shadow-sm">
+                <p className="text-slate-500 text-xs">没有找到与 "{searchQuery}" 相关的单词</p>
+              </div>
+            ) : (
+              <VocabList
+                vocab={filteredVocab}
+                isShuffled={isShuffled}
+                onToggleShuffle={() => setIsShuffled(!isShuffled)}
+                onSelectWord={(selectedItem) => {
+                  const index = filteredVocab.findIndex(
+                    w => (w.full_word || w.word) === (selectedItem.full_word || selectedItem.word)
+                  );
+                  if (index !== -1) {
+                    setCurrentIndex(index);
+                    setViewMode('card');
+                    setIsFlipped(false);
+                    setShowExamples(false);
+                  }
+                }}
+              />
+            )}
+          </div>
         ) : (
           <div className="w-full max-w-lg flex flex-col items-center gap-6 my-auto">
             <Flashcard
